@@ -24,7 +24,6 @@
    (javafx.scene.control SplitPane SplitPane$Divider)
    (javafx.scene.input MouseEvent)
    (javafx.scene.layout BorderPane StackPane)
-   (javafx.stage Stage)
    (top.kzre.krro.ui.javafx.layout WindowPane)))
 
 (defonce ^:private frame-vnode-key    ::frame-vnode)

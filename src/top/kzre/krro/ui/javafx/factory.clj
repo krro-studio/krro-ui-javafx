@@ -7,12 +7,14 @@
    [taoensso.timbre :as log]
    [top.kzre.krro.ui.core.bind :as bind]
    [top.kzre.krro.ui.core.protocol :as proto]
+   [top.kzre.krro.ui.core.spec.element :as element]
    [top.kzre.krro.ui.core.spec.stylesheet :as stylesheet]
    [top.kzre.krro.ui.javafx.renderer :as renderer]
    [top.kzre.krro.ui.javafx.style :as style]
    [top.kzre.krro.ui.javafx.stylesheet :as javafx.stylesheet]
    [top.kzre.krro.ui.javafx.tags :as tags]
-   [top.kzre.krro.ui.javafx.util :as javafx.util])
+   [top.kzre.krro.ui.javafx.util :as javafx.util]
+   [top.kzre.krro.core.frame :as frame])
   (:import
    (java.io File)
    (java.net URI)
@@ -33,7 +35,7 @@
    (javafx.scene.image ImageView)
    (javafx.scene.layout HBox StackPane VBox)
    (top.kzre.jdom.fx ElementBox FxElement)
-   (top.kzre.krro.ui.javafx JavaFXUtils)))
+   (top.kzre.krro.ui.javafx JavaFXUtils JavaFxElement)))
 
 (defonce ^:private stylesheet-cache
          ;; canonical-uri -> {:mtime long-or-nil, :url string}
@@ -236,7 +238,7 @@
           :else element)]
     (diff-attrs* el old-props new-props)))
 
-(defn- register-bindings!
+(defn- reg-bindings
   "注册项目绑定与 Frame 绑定。"
   [^Node node bind bindf frame]
   (when bind
@@ -255,36 +257,72 @@
     (doseq [[k f] hooks]
       (proto/add-hook! vnode k f))))
 
+(def ^:private element-registry-key ::element-registry)
+
+(defn- find-element
+  [frame ref]
+  (when-let [registry (frame/param frame element-registry-key)]
+    (get registry ref)))
+
+(alter-var-root #'element/*ref* (constantly find-element))
+
+(defn- reg-element!
+  [frame vnode fx-node]
+  (when (instance? Node fx-node)
+    (when-let [ref (:ref (proto/node-props vnode))]
+      (let [el (JavaFxElement. (proto/node-id vnode)
+                               (proto/node-key vnode)
+                               fx-node)
+            registry (frame/ensure-param! frame element-registry-key {})
+            registry' (assoc registry ref el)]
+        (frame/set-param! frame element-registry-key registry')))))
+
+
+(defn unreg-element!
+  [frame {:keys [ref]}]
+  (when ref
+    (when-let [registry (frame/param frame element-registry-key)]
+      (let [registry' (dissoc registry ref)]
+        (frame/set-param! frame element-registry-key registry')))))
+
+(defn- create-node [vnode frame]
+  (let [tag    (proto/node-type vnode)
+        props  (proto/node-props vnode)
+        result (tags/create-element tag props frame)]
+    (if (map? result)
+      (let [{:keys [node hooks binding frame-binding]} result]
+        ;; 1. 应用静态属性（样式、拖拽、样式表等）
+        (diff-attrs! node {} props)
+        ;; 2. 注册钩子
+        (setup-hooks! vnode hooks)
+        ;; 3. 注册绑定
+        (reg-bindings node binding frame-binding frame)
+        node)
+      ;; 传统返回值（仅节点）
+      (let [^Node node result]
+        (diff-attrs! node {} props)
+        node))))
+
 ;; ── 元素工厂 ────────────────────────────────────────
 (defrecord JavaFxElementFactory []
   proto/IElementFactory
   (create-element [_ vnode frame]
-    (let [tag    (proto/node-type vnode)
-          props  (proto/node-props vnode)
-          result (tags/create-element tag props frame)]
-      (if (map? result)
-        (let [{:keys [node hooks binding frame-binding]} result]
-          ;; 1. 应用静态属性（样式、拖拽、样式表等）
-          (diff-attrs! node {} props)
-          ;; 2. 注册钩子
-          (setup-hooks! vnode hooks)
-          ;; 3. 注册绑定
-          (register-bindings! node binding frame-binding frame)
-          node)
-        ;; 传统返回值（仅节点）
-        (let [^Node node result]
-          (diff-attrs! node {} props)
-          node))))
+    (let [fx-node (create-node vnode frame)]
+      (reg-element! frame vnode fx-node)
+      fx-node))
   (update-properties [_ element old-vnode new-vnode]
     (if (-> new-vnode proto/node-hooks :on-update)
       element
       (let [old-props (proto/node-props old-vnode)
             new-props (proto/node-props new-vnode)]
         (diff-attrs! element old-props new-props))))
-  (destroy-element [_ vnode f]
+  (destroy-element [_ vnode frame]
+    ;; 注销元素id定位
+    (unreg-element! frame (proto/node-props vnode))
+    ;; 注销双向绑定
     (when-let [element (proto/node-element vnode)]
       (bind/unregister! element)
-      (when-let [ctx (renderer/get-frame-bind-ctx f)]
+      (when-let [ctx (renderer/get-frame-bind-ctx frame)]
         (bind/unregister! ctx element))
       (when-let [ctx (:bind-ctx (proto/node-props vnode))]
         (bind/unregister! ctx element)))))
