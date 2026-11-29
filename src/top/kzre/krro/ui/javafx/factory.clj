@@ -103,6 +103,11 @@
           (catch Exception e
             (log/error e "Failed to load stylesheet" s)))))))
 
+(defn- unwrap-node [node]
+  (cond
+    (instance? Node node) node
+    (instance? FxElement node) (.getNode ^FxElement node)
+    :else node))
 
 (defn- set-style! [^Node node style-map]
   (let [dom-node? (instance? ElementBox node)
@@ -119,7 +124,7 @@
     (let [classes (if (vector? class-val) class-val [class-val])]
       (.addAll ^Collection (.getStyleClass node) (map name classes)))))
 
-(defn diff-attrs* [element old-props new-props]
+(defn diff-attrs! [element old-props new-props]
   (when (not= (:style old-props) (:style new-props))
     (if-let [style (:style new-props)]
       (set-style! element style)
@@ -228,15 +233,7 @@
     (when (not= (:content old-props) (:content new-props))
       (.setText ^MenuItem element (or (:content new-props) "")))))
 
-;; ── 属性 diff ──────────────────────────────────────
-(defn- diff-attrs! [element old-props new-props]
-  ;; 样式
-  (let [el
-        (cond
-          (instance? FxElement element)
-          (.getNode ^FxElement element)
-          :else element)]
-    (diff-attrs* el old-props new-props)))
+
 
 (defn- reg-bindings
   "注册项目绑定与 Frame 绑定。"
@@ -255,7 +252,7 @@
   [vnode hooks]
   (when hooks
     (doseq [[k f] hooks]
-      (proto/add-hook! vnode k f))))
+      (proto/set-hook! vnode k f))))
 
 (def ^:private element-registry-key ::element-registry)
 
@@ -266,10 +263,13 @@
 
 (alter-var-root #'element/*ref* (constantly find-element))
 
-(defn- reg-element!
+(defn- vnode-ref [vnode]
+  (:ref (proto/node-props vnode)))
+
+(defn- reg-ref!
   [frame vnode fx-node]
   (when (instance? Node fx-node)
-    (when-let [ref (:ref (proto/node-props vnode))]
+    (when-let [ref (vnode-ref vnode)]
       (let [el (JavaFxElement. (proto/node-id vnode)
                                (proto/node-key vnode)
                                fx-node)
@@ -277,48 +277,59 @@
             registry' (assoc registry ref el)]
         (frame/set-param! frame element-registry-key registry')))))
 
-
-(defn unreg-element!
+(defn unreg-ref!
   [frame {:keys [ref]}]
   (when ref
     (when-let [registry (frame/param frame element-registry-key)]
       (let [registry' (dissoc registry ref)]
         (frame/set-param! frame element-registry-key registry')))))
 
+(defn diff-ref! [frame old-vnode new-node fx-node]
+  (let [old-ref (vnode-ref old-vnode)
+        new-ref (vnode-ref new-node)]
+    (when-not (= old-ref new-ref)
+      (when old-ref
+        (unreg-ref! frame old-ref))
+      (when new-ref
+        (reg-ref! frame new-node fx-node)))))
+
 (defn- create-node [vnode frame]
   (let [tag    (proto/node-type vnode)
         props  (proto/node-props vnode)
         result (tags/create-element tag props frame)]
     (if (map? result)
-      (let [{:keys [node hooks binding frame-binding]} result]
+      (let [{:keys [node hooks binding frame-binding]} result
+            node' (unwrap-node node)]
         ;; 1. 应用静态属性（样式、拖拽、样式表等）
-        (diff-attrs! node {} props)
+        (diff-attrs! node' {} props)
         ;; 2. 注册钩子
         (setup-hooks! vnode hooks)
         ;; 3. 注册绑定
-        (reg-bindings node binding frame-binding frame)
+        (reg-bindings node' binding frame-binding frame)
         node)
       ;; 传统返回值（仅节点）
       (let [^Node node result]
-        (diff-attrs! node {} props)
+        (diff-attrs! (unwrap-node node) {} props)
         node))))
 
 ;; ── 元素工厂 ────────────────────────────────────────
 (defrecord JavaFxElementFactory []
   proto/IElementFactory
   (create-element [_ vnode frame]
-    (let [fx-node (create-node vnode frame)]
-      (reg-element! frame vnode fx-node)
-      fx-node))
-  (update-properties [_ element old-vnode new-vnode]
-    (if (-> new-vnode proto/node-hooks :on-update)
-      element
-      (let [old-props (proto/node-props old-vnode)
-            new-props (proto/node-props new-vnode)]
-        (diff-attrs! element old-props new-props))))
+    (let [node (create-node vnode frame)]
+      (reg-ref! frame vnode (unwrap-node node))
+      node))
+  (update-properties [_ element old-vnode new-vnode frame]
+    (let [fx-node (unwrap-node element)]
+      (diff-ref! frame old-vnode new-vnode fx-node)
+      (if (-> new-vnode proto/node-hooks :on-update)
+        element
+        (let [old-props (proto/node-props old-vnode)
+              new-props (proto/node-props new-vnode)]
+          (diff-attrs! fx-node old-props new-props)))))
   (destroy-element [_ vnode frame]
     ;; 注销元素id定位
-    (unreg-element! frame (proto/node-props vnode))
+    (unreg-ref! frame (proto/node-props vnode))
     ;; 注销双向绑定
     (when-let [element (proto/node-element vnode)]
       (bind/unregister! element)
