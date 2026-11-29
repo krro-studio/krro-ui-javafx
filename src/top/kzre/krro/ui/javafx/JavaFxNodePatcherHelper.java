@@ -2,6 +2,7 @@ package top.kzre.krro.ui.javafx;
 
 import javafx.scene.Group;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.layout.Pane;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
@@ -11,6 +12,7 @@ import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.ToolBar;
+import javafx.scene.layout.Region;
 import top.kzre.jdom.fx.FxDOM;
 import top.kzre.jdom.fx.FxElement;
 
@@ -53,6 +55,9 @@ public final class JavaFxNodePatcherHelper {
                     "Cannot append " + (child != null ? child.getClass().getName() : "null")
                             + " to " + (parent != null ? parent.getClass().getName() : "null"));
         }
+        if (parent instanceof Parent region ){
+            region.requestLayout();
+        }
     }
 
     // ========== insert ==========
@@ -87,6 +92,10 @@ public final class JavaFxNodePatcherHelper {
                     "Cannot insert " + (child != null ? child.getClass().getName() : "null")
                             + " into " + (parent != null ? parent.getClass().getName() : "null"));
         }
+
+        if (parent instanceof Parent p ){
+            p.requestLayout();
+        }
     }
 
     // ========== remove ==========
@@ -120,6 +129,10 @@ public final class JavaFxNodePatcherHelper {
             throw new UnsupportedOperationException(
                     "Cannot remove " + (child != null ? child.getClass().getName() : "null")
                             + " from " + (parent != null ? parent.getClass().getName() : "null"));
+        }
+
+        if (parent instanceof Parent p ){
+            p.requestLayout();
         }
     }
 
@@ -214,6 +227,10 @@ public final class JavaFxNodePatcherHelper {
             throw new UnsupportedOperationException(
                     "Cannot replace in " + (parent != null ? parent.getClass().getName() : "null"));
         }
+
+        if (parent instanceof Parent p ){
+            p.requestLayout();
+        }
     }
 
     // ========== move ==========
@@ -269,6 +286,10 @@ public final class JavaFxNodePatcherHelper {
             throw new UnsupportedOperationException(
                     "Cannot move " + (child != null ? child.getClass().getName() : "null")
                             + " in " + (parent != null ? parent.getClass().getName() : "null"));
+        }
+
+        if (parent instanceof Parent p ){
+            p.requestLayout();
         }
     }
 

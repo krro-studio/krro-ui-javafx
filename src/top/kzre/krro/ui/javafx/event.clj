@@ -64,6 +64,22 @@
                           (handle [_ e]
                             (f (->event-map e :click target-key)))))))
 
+(defn bind-mouse-move!
+  [^Node node props target-key]
+  (when-let [f (:on-move props)]
+    (.setOnMouseMoved node
+                        (reify EventHandler
+                          (handle [_ e]
+                            (f (->event-map e :move target-key)))))))
+
+(defn bind-mouse-drag!
+  [^Node node props target-key]
+  (when-let [f (:on-drag props)]
+    (.setOnMouseDragged node
+                      (reify EventHandler
+                        (handle [_ e]
+                          (f (->event-map e :move target-key)))))))
+
 (defn bind-mouse-press!
   [^Node node props target-key]
   (when-let [f (:on-press props)]
@@ -188,7 +204,9 @@
 (def ^:private event-binding-fns
   "事件属性名 → 绑定函数映射。每个绑定函数签名：[node props target-key]"
   {:on-click           bind-click!
+   :on-move            bind-mouse-move!
    :on-press           bind-mouse-press!
+   :on-drag            bind-mouse-drag!
    :on-release         bind-mouse-release!
    :on-mouse-enter     bind-mouse-enter!
    :on-mouse-leave     bind-mouse-leave!
@@ -198,8 +216,8 @@
    :on-blur            bind-blur!
    :on-action          bind-action!
    :on-change          bind-change-action!
-   :on-drag            drag/setup-drag-source!
-   :on-drop            drag/setup-drag-target!})
+   :on-drag-source     drag/setup-drag-source!
+   :on-drag-target     drag/setup-drag-target!})
 
 (def ^:private events* (keys event-binding-fns))
 
