@@ -39,6 +39,12 @@ public final class WindowPane extends Region {
     private double startStageW, startStageH;
     private double startScreenX, startScreenY;
 
+    private Runnable onResized;
+
+    public void setOnResized(Runnable onResized) {
+        this.onResized = onResized;
+    }
+
     public WindowPane(Stage stage, Node content) {
         this.stage = Objects.requireNonNull(stage, "stage");
         this.content = Objects.requireNonNull(content, "content");
@@ -55,7 +61,7 @@ public final class WindowPane extends Region {
     @Override
     protected void layoutChildren() {
         // 内容填满整个区域，不留 margin
-        layoutInArea(content, 0, 0, getWidth(), getHeight(), 0, HPos.CENTER, VPos.CENTER);
+        layoutInArea(content, 0, 0, stage.getWidth(), stage.getHeight(), 0, HPos.CENTER, VPos.CENTER);
     }
 
     private void setupResize() {
@@ -110,6 +116,7 @@ public final class WindowPane extends Region {
 
             e.consume();
             doResize(e.getScreenX(), e.getScreenY());
+            invokeOnResized();
         });
 
         addEventFilter(MouseEvent.MOUSE_RELEASED, e -> {
@@ -128,6 +135,7 @@ public final class WindowPane extends Region {
                     setCursor(Cursor.DEFAULT);
                 }
             }
+            invokeOnResized();
         });
 
         // 鼠标真正离开窗口时重置光标（进入子节点不算离开 WindowPane）
@@ -145,6 +153,12 @@ public final class WindowPane extends Region {
                 abortResize();
             }
         });
+    }
+
+    private void invokeOnResized() {
+        if (onResized != null) {
+            onResized.run();
+        }
     }
 
     private void abortResize() {

@@ -1,10 +1,10 @@
 (ns top.kzre.krro.ui.javafx.core
   "Krrō JavaFX 入口，管理窗口、交互器、状态栏、渲染器和 Frame。"
   (:require
-    [top.kzre.krro.core.core :as krro]
+   [top.kzre.krro.core.core :as krro]
    [top.kzre.krro.core.frame :as frame]
    [top.kzre.krro.core.interactive :as i]
-    [top.kzre.krro.core.project :as proj]
+   [top.kzre.krro.core.project :as proj]
    [top.kzre.krro.core.ui.protocol :as ui]
    [top.kzre.krro.core.util.re-export :refer [re-export]]
    [top.kzre.krro.core.variable :as variable]
@@ -17,9 +17,12 @@
    [top.kzre.krro.ui.javafx.renderer :as renderer]
    [top.kzre.krro.ui.javafx.tags :as tags]
    [top.kzre.krro.ui.javafx.util]
-   [top.kzre.krro.ui.javafx.window :as javafx.window])
+   [top.kzre.krro.ui.javafx.window :as javafx.window]
+   [taoensso.timbre :as log])
   (:import
-    (javafx.application Platform)))
+   (javafx.application Platform)
+   [javafx.stage Stage]
+   (top.kzre.krro.ui.javafx.layout WindowPane)))
 
 
 (when variable/*debug*
@@ -76,13 +79,22 @@
     (fn []
       (proj/init-project!)
       (i/set-interactor! (interactor/->JavaFxInteractor))
-      (let [{:keys [stage]} (javafx.window/create-stage)
+      (let [{:keys [^Stage stage
+                    ^WindowPane window-pane]} (javafx.window/create-stage)
             krro-renderer (renderer/make-renderer (factory/->JavaFxElementFactory)
                                                   (patcher/->JavaFxNodePatcher))]
         ;; 先设置渲染器，再创建窗口（窗口创建时会自动激活 fundamental 模式，此时渲染器已就绪）
         (ui/set-renderer! krro-renderer)
         (let [window (krro/create-window! stage)
               initial-frame (win/current-frame window)]
+          (.setOnResized window-pane
+                         (reify Runnable
+                           (run [_]
+                             (let [frames (win/frames window)]
+                               (doseq [f frames]
+                                 (log/info "resizing window, renderer frame")
+                                 (krro/rerender! f))
+                               ))))
           ;; 保留兼容 TODO 移除
           (alter-var-root #'frame/*current-frame* (constantly initial-frame))
           ;; 调用外部回调，只传递 window

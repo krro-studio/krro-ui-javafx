@@ -64,7 +64,8 @@
       :or {width 1024 height 768 title "Krro Studio"}}]
   (let [border (BorderPane.)
         stage (Stage.)
-        scene (Scene. (WindowPane. stage border)
+        window-pane (WindowPane. stage border)
+        scene (Scene. window-pane
                       (double width) (double height))
         ]
     ;; 标题栏请自己装饰
@@ -98,4 +99,5 @@
     (.setScene stage scene)
     (.setTitle stage title)
     (.show stage)
-    {:stage stage}))
+    {:stage stage
+     :window-pane window-pane}))
