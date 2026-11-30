@@ -19,14 +19,16 @@
           (if parent-selector
             (str parent-selector " " selector)
             selector))
-
+        resolved-bindings (stylesheet/resolve-values bindings styles)
+        context (get resolved-bindings :context)
         ;; 复用 process-styles
         {:keys [css]}
         (style/process-styles
-          (stylesheet/resolve-values bindings styles)
-          {:dom-node?  false
+          resolved-bindings
+          {:dom-node?  (= context :dom)
            :force-css? true      ;; 样式表永远输出 CSS
-           :on-unknown :warn})
+           :on-unknown :warn
+           })
 
         ;; 子规则
         children-css

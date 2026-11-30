@@ -19,6 +19,14 @@
     (top.kzre.krro.ui.javafx JavaFXUtils)
     (top.kzre.krro.ui.javafx.layout WindowPane)))
 
+(defn window-stage
+  "获取window 上下文挂载的 JavaFX Stage"
+  ^Stage [win]
+  (-> win
+      (win/native-window)
+      (win/native-object)))
+
+
 (extend-protocol INativeWindow
   Stage
   (native-show! [s] (.show s))

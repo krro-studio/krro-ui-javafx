@@ -203,6 +203,7 @@
               content (window-layout-diff! win)]
           (log/debug "Rendering frame" (frame/frame-id frame) "into content node" content )
           (ensure-frame-bind-ctx frame)
+          ;; TODO 状态写入 frame 中，就不可能泄漏
           (let [frame-container (get @frame-containers (frame/frame-id frame))
                 new-vnode (vnode/edn->vnode ui-desc)
                 old-vnode (frame/param frame frame-vnode-key)]

@@ -1,7 +1,9 @@
 package top.kzre.krro.ui.javafx;
 
+import javafx.scene.Node;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Background;
 import javafx.scene.layout.BackgroundFill;
 
@@ -186,4 +188,21 @@ public class JavaFXUtils {
                 && string.charAt(0) == '"'
                 && string.charAt(string.length() - 1) == '"';
     }
+
+    public static double getClientX(Node node) {
+        return node.localToScene(0, 0).getX();
+    }
+
+    public static double getClientY(Node node) {
+        return node.localToScene(0, 0).getY();
+    }
+
+    public static double getClientX(MouseEvent e) {
+        return e.getSceneX();
+    }
+
+    public static double getClientY(MouseEvent e) {
+        return e.getSceneY();
+    }
+
 }

@@ -15,7 +15,8 @@
       Slider
       TextInputControl
       ToggleButton)
-    (javafx.scene.input KeyEvent MouseButton MouseEvent))
+    (javafx.scene.input KeyEvent MouseButton MouseEvent)
+    (top.kzre.krro.ui.javafx JavaFXUtils))
   (:require
     [top.kzre.krro.ui.javafx.drag :as drag]))
 
@@ -29,16 +30,16 @@
     ;; 鼠标事件
     (when (instance? MouseEvent fx-event)
       (let [me ^MouseEvent fx-event]
-        {:x (.getX me)
-         :y (.getY me)
+        {:x (JavaFXUtils/getClientX me)
+         :y (JavaFXUtils/getClientY me)
          :click-count (.getClickCount me)
          :screen-x (.getScreenX me)
          :screen-y (.getScreenY me)
-         :button   (case (.getButton me)
-                     MouseButton/PRIMARY :left
-                     MouseButton/SECONDARY :right
-                     MouseButton/MIDDLE :middle
-                     nil)
+         :button (case (.getButton me)
+                   MouseButton/PRIMARY :left
+                   MouseButton/SECONDARY :right
+                   MouseButton/MIDDLE :middle
+                   nil)
          :ctrl? (.isControlDown me)
          :shift? (.isShiftDown me)
          :alt? (.isAltDown me)

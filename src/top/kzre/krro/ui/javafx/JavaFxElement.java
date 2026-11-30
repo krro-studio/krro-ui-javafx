@@ -45,12 +45,12 @@ public class JavaFxElement implements IElement {
 
     @Override
     public double getX() {
-        return node.localToScene(0, 0).getX();
+        return JavaFXUtils.getClientX(node);
     }
 
     @Override
     public double getY() {
-        return node.localToScene(0, 0).getY();
+        return JavaFXUtils.getClientY(node);
     }
 
     @Override
