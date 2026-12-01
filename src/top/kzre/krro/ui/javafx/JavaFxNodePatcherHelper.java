@@ -12,7 +12,6 @@ import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.ToolBar;
-import javafx.scene.layout.Region;
 import top.kzre.jdom.fx.FxDOM;
 import top.kzre.jdom.fx.FxElement;
 

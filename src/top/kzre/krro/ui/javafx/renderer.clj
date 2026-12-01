@@ -3,11 +3,12 @@
    利用 JavaFX 节点树直接匹配窗口布局，无需额外状态。"
   (:require
    [taoensso.timbre :as log]
+   [top.kzre.krro.core.context :as context]
    [top.kzre.krro.core.core :as krro]
    [top.kzre.krro.core.frame :as frame]
    [top.kzre.krro.core.hook :as hook]
    [top.kzre.krro.core.ui.protocol :as ui]
-   [top.kzre.krro.core.window :as win :refer [native-object]]
+   [top.kzre.krro.core.window :as win]
    [top.kzre.krro.core.window-layout :as window-layout]
    [top.kzre.krro.ui.core.bind :as bind]
    [top.kzre.krro.ui.core.core :as krro.ui]
@@ -16,45 +17,51 @@
    [top.kzre.krro.ui.javafx.util :as javafx.util]
    [top.kzre.krro.ui.javafx.window :as javafx.window])
   (:import
-   (java.util Collection)
-   (javafx.application Platform)
-   (javafx.beans.value ChangeListener)
-   (javafx.event EventHandler)
-   (javafx.scene Node Parent)
-   (javafx.scene.control SplitPane SplitPane$Divider)
-   (javafx.scene.input MouseEvent)
-   (javafx.scene.layout BorderPane StackPane)
-   (top.kzre.krro.ui.javafx.layout WindowPane)))
+    (java.util Collection)
+    (javafx.application Platform)
+    (javafx.beans.value ChangeListener)
+    (javafx.event EventHandler)
+    (javafx.scene Node)
+    (javafx.scene.control SplitPane SplitPane$Divider)
+    (javafx.scene.input MouseEvent)
+    (javafx.scene.layout BorderPane StackPane)
+    (top.kzre.krro.ui.javafx JavaFxNodePatcherHelper)
+    (top.kzre.krro.ui.javafx.layout WindowPane)))
 
-(defonce ^:private frame-vnode-key    ::frame-vnode)
-(defonce ^:private frame-bind-ctx-key ::bind-ctx)
+(def ^:private frame-root-key* ::frame-root)
+
+(def ^:private frame-vnode-key*    ::frame-vnode)
+(def ^:private frame-bind-ctx-key* ::bind-ctx)
 (def ^:private split-path-key         ::split-path)
 (def ^:private attached-divider-key   ::attached-divider)
 (def ^:private frame-click-handler-key ::frame-click-handler)
-
-(def ^:private pos-eps              1e-6)
 
 ;; ── 活动 frame 高亮样式 ───────────────────────────────
 (def ^:private frame-border-width (int (max (/ WindowPane/WINDOW_MARGIN 4) 1)))
 (def ^:private frame-border-selected-color   "#4a90d9")
 (def ^:private frame-border-unselected-color "transparent")
 
-;; frame-id -> fx-node 的映射
-(defonce ^:private frame-containers (atom {}))
 
-(defn ensure-frame-bind-ctx [f]
-  (or (frame/param f frame-bind-ctx-key)
-      (let [m (bind/create (frame/params-atom f))]
-        (frame/set-param! f frame-bind-ctx-key m)
-        m)))
+(def ^:private create-frame-root* (fn [] (StackPane.)))
+
+(defn- ensure-frame-root
+  ([frame]
+   (context/ensure-param! frame frame-root-key* create-frame-root*))
+  ([window frame-id]
+   (when-let [frame (win/get-frame window frame-id)]
+     (ensure-frame-root frame))))
+
+(defn ensure-frame-bind-ctx [frame]
+  (context/ensure-param! frame frame-bind-ctx-key*
+    (fn [] (bind/create (context/params-atom frame)))))
 
 (defn get-frame-bind-ctx [f]
-  (frame/param f frame-bind-ctx-key))
+  (context/param f frame-bind-ctx-key*))
 
+(defn- get-vnode [frame]
+  (context/param frame frame-vnode-key*))
 
-;; ── 活动 frame 高亮 ──────────────────────────────────
-
-(defn- apply-frame-style!
+(defn- apply-focus-styles
   "给 frame 容器节点设置边框样式。
    选中/未选中使用相同 border-width，避免切换焦点时子节点布局位移。"
   [^Node node selected?]
@@ -67,16 +74,16 @@
                     frame-border-unselected-color)
                   ";")))
 
-(defn- refresh-frame-styles!
+(defn- refresh-frame-focus-styles
   "刷新 window 中所有 frame 容器的高亮样式。
    只在 JavaFX Application Thread 调用。"
   [window]
   (let [selected-id (some-> (win/current-frame window) frame/frame-id)]
     (doseq [f (win/frames window)]
       (let [fid       (frame/frame-id f)
-            ^Node node (get @frame-containers fid)]
+            ^Node node (ensure-frame-root window fid)]
         (when node
-          (apply-frame-style! node (= fid selected-id)))))))
+          (apply-focus-styles node (= fid selected-id)))))))
 
 
 ;; ── 点击切焦点 ───────────────────────────────────────
@@ -112,7 +119,7 @@
                    (< (Math/abs (double
                                   (- (aget current i)
                                      (double (nth desired i)))))
-                      pos-eps))
+                      1e-6))
                  (range n)))))
 
 (defn- attach-divider-listeners!
@@ -133,17 +140,15 @@
 
 ;; ── 布局 diff ────────────────────────────────────────
 
-(defn- window-layout-diff!
+;; TODO 这里显然有bug，修复.
+(defn- diff-window-layout!
   [window]
   (letfn
     [(diff! [layout-desc fx-node path]
        (if (window-layout/leaf? layout-desc)
          ;; 叶子节点：尝试从 frame-containers 缓存获取，否则创建新的 StackPane
          (let [fid (window-layout/frame-id layout-desc)
-               node (or (get @frame-containers fid)
-                        (let [n (StackPane.)]
-                          (swap! frame-containers assoc fid n)
-                          n))]
+               node (ensure-frame-root window fid)]
            (attach-frame-click-listener! node window fid)
            node)
          ;; 分割节点
@@ -180,9 +185,8 @@
              (when-not (positions-equal? current desired)
                (.setDividerPositions new-split (double-array desired))))
            new-split)))]
-    (let [native-win (win/native-window window)
-          layout (win/layout-desc window)
-          stage (native-object native-win)
+    (let [layout (win/layout-desc window)
+          stage (javafx.window/window-stage window)
           ^BorderPane border (javafx.window/stage-root stage)
           content (.getCenter ^BorderPane border)]
       (log/debug "Syncing window layout, layout:" layout)
@@ -190,7 +194,7 @@
         (.setCenter ^BorderPane border new-content)
         ;; 兜底刷新：初始化、结构变化后保证样式正确
         ;; （hook 只在 current-frame 变化时触发，覆盖不到初始创建等场景）
-        (refresh-frame-styles! window)
+        (refresh-frame-focus-styles window)
         new-content))))
 
 
@@ -199,34 +203,30 @@
   (render-frame [_ ui-desc frame]
     (Platform/runLater
       (fn []
-        (let [win (frame/window frame)
-              content (window-layout-diff! win)]
-          (log/debug "Rendering frame" (frame/frame-id frame) "into content node" content )
+        (let [win (frame/window frame)]
+          (diff-window-layout! win)
           (ensure-frame-bind-ctx frame)
-          ;; TODO 状态写入 frame 中，就不可能泄漏
-          (let [frame-container (get @frame-containers (frame/frame-id frame))
+          (let [frame-root (ensure-frame-root frame)
                 new-vnode (vnode/edn->vnode ui-desc)
-                old-vnode (frame/param frame frame-vnode-key)]
-            (log/debug "Diff vnode"
-                       "old = " old-vnode
-                       "\n new = " new-vnode)
-            (frame/set-param! frame frame-vnode-key
-                              (diff/diff! factory node-renderer frame frame-container old-vnode new-vnode)))))))
+                old-vnode (get-vnode frame)]
+            (context/set-param!
+              frame frame-vnode-key*
+              (diff/diff! factory node-renderer frame frame-root old-vnode new-vnode)))))))
 
   (destroy-frame [_ frame]
     (Platform/runLater
       (fn []
-        (let [frame-id (frame/frame-id frame)]
-          (when-let [^Node container (get @frame-containers frame-id)]
-            (log/debug "Destroying frame" (frame/frame-id frame) "- removing container")
-            (let [frame-container (frame/param frame frame-vnode-key)]
-              (frame/set-param! frame frame-vnode-key
-                                (diff/diff! factory node-renderer frame container frame-container
-                                            ;; 随便一个节点进去diff，清空原本所有的副作用
-                                            (krro.ui/edn->vnode [:block {:direction :vertical}])))
-              (when-let [^Parent p (.getParent container)]
-                (.remove (.getChildren p) container))
-              (swap! frame-containers dissoc frame-id))))))))
+        (when-let [^Node frame-root (ensure-frame-root frame)]
+          (let [old-vnode (get-vnode frame)]
+            (context/set-param!
+              frame frame-vnode-key*
+              (diff/diff! factory node-renderer frame frame-root old-vnode
+                          ;; 随便一个节点进去diff，清空原本所有的副作用
+                          (krro.ui/edn->vnode [:block {:direction :vertical}])))
+            (when-let [p (.getParent frame-root)]
+              (JavaFxNodePatcherHelper/removeChild p frame-root))))
+        (let [win (frame/window frame)]
+          (diff-window-layout! win))))))
 
 
 ;; ── Hook 注册 ────────────────────────────────────────
@@ -240,7 +240,7 @@
   [window _old-frame-id _new-frame-id]
   (Platform/runLater
     (fn []
-      (refresh-frame-styles! window))))
+      (refresh-frame-focus-styles window))))
 
 (defn make-renderer [factory node-renderer]
   ;; 幂等注册：一个进程内只挂一次，避免重复调用 make-renderer 时累积 hook

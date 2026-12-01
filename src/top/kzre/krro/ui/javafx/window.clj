@@ -26,6 +26,12 @@
       (win/native-window)
       (win/native-object)))
 
+(defn stage-root [^Stage stage]
+  (-> stage
+      (.getScene)
+      ^WindowPane (.getRoot)
+      (.getChildrenUnmodifiable)
+      (.get 0)))
 
 (extend-protocol INativeWindow
   Stage
@@ -56,12 +62,6 @@
                        (.setText status-label (str "[" (name (:type m)) "] " (:content m))))))))
     status-label))
 
-(defn stage-root [^Stage stage]
-  (-> stage
-      (.getScene)
-      ^WindowPane (.getRoot)
-      (.getChildrenUnmodifiable)
-      (.get 0)))
 
 ;; ── 主舞台创建 ──────────────────────────────────────────
 (defn create-stage
