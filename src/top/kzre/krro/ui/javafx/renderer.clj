@@ -2,20 +2,22 @@
   "Krrō 内核渲染协议 (krro.core.ui) 的 JavaFX 实现。
    利用 JavaFX 节点树直接匹配窗口布局，无需额外状态。"
   (:require
-   [taoensso.timbre :as log]
-   [top.kzre.krro.core.context :as context]
-   [top.kzre.krro.core.core :as krro]
-   [top.kzre.krro.core.frame :as frame]
-   [top.kzre.krro.core.hook :as hook]
-   [top.kzre.krro.core.ui.protocol :as ui]
-   [top.kzre.krro.core.window :as win]
-   [top.kzre.krro.core.window-layout :as window-layout]
-   [top.kzre.krro.ui.core.bind :as bind]
-   [top.kzre.krro.ui.core.core :as krro.ui]
-   [top.kzre.krro.ui.core.diff :as diff]
-   [top.kzre.krro.ui.core.vnode :as vnode]
-   [top.kzre.krro.ui.javafx.util :as javafx.util]
-   [top.kzre.krro.ui.javafx.window :as javafx.window])
+    [taoensso.timbre :as log]
+    [top.kzre.krro.core.context :as context]
+    [top.kzre.krro.core.core :as krro]
+    [top.kzre.krro.core.frame :as frame]
+    [top.kzre.krro.core.hook :as hook]
+    [top.kzre.krro.core.ui.protocol :as ui]
+    [top.kzre.krro.core.window :as win]
+    [top.kzre.krro.core.window-layout :as window-layout]
+    [top.kzre.krro.ui.core.bind :as bind]
+    [top.kzre.krro.ui.core.core :as krro.ui]
+    [top.kzre.krro.ui.core.diff :as diff]
+    [top.kzre.krro.ui.core.vnode :as vnode]
+    [top.kzre.krro.ui.javafx.factory :as factory]
+    [top.kzre.krro.ui.javafx.patcher :as patcher]
+    [top.kzre.krro.ui.javafx.util :as javafx.util]
+    [top.kzre.krro.ui.javafx.window :as javafx.window])
   (:import
     (java.util Collection)
     (javafx.application Platform)
@@ -31,7 +33,7 @@
 (def ^:private frame-root-key* ::frame-root)
 
 (def ^:private frame-vnode-key*    ::frame-vnode)
-(def ^:private frame-bind-ctx-key* ::bind-ctx)
+
 (def ^:private split-path-key         ::split-path)
 (def ^:private attached-divider-key   ::attached-divider)
 (def ^:private frame-click-handler-key ::frame-click-handler)
@@ -41,7 +43,6 @@
 (def ^:private frame-border-selected-color   "#4a90d9")
 (def ^:private frame-border-unselected-color "transparent")
 
-
 (def ^:private create-frame-root* (fn [] (StackPane.)))
 
 (defn- ensure-frame-root
@@ -50,13 +51,6 @@
   ([window frame-id]
    (when-let [frame (win/get-frame window frame-id)]
      (ensure-frame-root frame))))
-
-(defn ensure-frame-bind-ctx [frame]
-  (context/ensure-param! frame frame-bind-ctx-key*
-    (fn [] (bind/create (context/params-atom frame)))))
-
-(defn get-frame-bind-ctx [f]
-  (context/param f frame-bind-ctx-key*))
 
 (defn- get-vnode [frame]
   (context/param frame frame-vnode-key*))
@@ -84,7 +78,6 @@
             ^Node node (ensure-frame-root window fid)]
         (when node
           (apply-focus-styles node (= fid selected-id)))))))
-
 
 ;; ── 点击切焦点 ───────────────────────────────────────
 
@@ -198,20 +191,20 @@
         new-content))))
 
 
-(defrecord JavaFxRenderer [factory node-renderer]
+(defrecord JavaFxRenderer [factory patcher]
   ui/IRenderer
   (render-frame [_ ui-desc frame]
     (Platform/runLater
       (fn []
         (let [win (frame/window frame)]
           (diff-window-layout! win)
-          (ensure-frame-bind-ctx frame)
+          (bind/context-ensure! frame)
           (let [frame-root (ensure-frame-root frame)
                 new-vnode (vnode/edn->vnode ui-desc)
                 old-vnode (get-vnode frame)]
             (context/set-param!
               frame frame-vnode-key*
-              (diff/diff! factory node-renderer frame frame-root old-vnode new-vnode)))))))
+              (diff/diff! factory patcher frame frame-root old-vnode new-vnode)))))))
 
   (destroy-frame [_ frame]
     (Platform/runLater
@@ -220,7 +213,7 @@
           (let [old-vnode (get-vnode frame)]
             (context/set-param!
               frame frame-vnode-key*
-              (diff/diff! factory node-renderer frame frame-root old-vnode
+              (diff/diff! factory patcher frame frame-root old-vnode
                           ;; 随便一个节点进去diff，清空原本所有的副作用
                           (krro.ui/edn->vnode [:block {:direction :vertical}])))
             (when-let [p (.getParent frame-root)]
@@ -242,9 +235,11 @@
     (fn []
       (refresh-frame-focus-styles window))))
 
-(defn make-renderer [factory node-renderer]
-  ;; 幂等注册：一个进程内只挂一次，避免重复调用 make-renderer 时累积 hook
+(defn install! []
   (when (compare-and-set! current-frame-hook-registered? false true)
     (hook/add-hook! :krro.core/current-frame-changed-hook
                     on-current-frame-changed))
-  (JavaFxRenderer. factory node-renderer))
+  (let [renderer (JavaFxRenderer.
+                   (factory/factory)
+                   (patcher/patcher))]
+    (ui/set-renderer! renderer)))

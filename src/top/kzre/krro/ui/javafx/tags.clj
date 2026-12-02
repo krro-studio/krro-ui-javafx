@@ -1,6 +1,6 @@
 (ns top.kzre.krro.ui.javafx.tags
   "JavaFX 标签多方法。每个标签只创建对应的平台节点，返回节点和可选的绑定描述。
-   数据绑定通过 :bindings 和 :frame-bindings 声明，由工厂统一注册。
+   数据绑定通过 :bindings 和 :context-bindings 声明，由工厂统一注册。
    事件处理委托给 top.kzre.krro.ui.javafx.event，遵循平台无关的事件规范。
    保留对 Krrō 命令系统的支持：若事件属性值为关键字，则自动作为命令 ID 执行。
    双向绑定通过 getter（单向同步）和 setter/on-change（用户操作写回）实现，
@@ -77,7 +77,9 @@
 
 (defn make-binding
   "生成一个绑定描述 map。若 props 包含 :getter，则使用 getter；否则使用 project-binding / frame-param-binding 路径。"
-  [{:keys [getter bind bindf bind-ctx]} apply-fn]
+  [{:keys [getter
+           bind context-bind
+           bind-ctx]} apply-fn]
   (if getter
     (let [b {:bind-ctx bind-ctx
              :getter getter
@@ -87,8 +89,8 @@
       {:binding {:bind-ctx bind-ctx
                  :path bind
                  :apply-fn apply-fn}}
-      (if bindf
-        {:frame-binding {:path bindf :apply-fn apply-fn}}
+      (if context-bind
+        {:context-binding {:path context-bind :apply-fn apply-fn}}
         {}))))
 
 

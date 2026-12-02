@@ -5,22 +5,21 @@
    [clojure.java.io :as io]
    [clojure.string :as str]
    [taoensso.timbre :as log]
+   [top.kzre.krro.core.context :as context]
    [top.kzre.krro.ui.core.bind :as bind]
    [top.kzre.krro.ui.core.protocol :as proto]
    [top.kzre.krro.ui.core.spec.element :as element]
    [top.kzre.krro.ui.core.spec.stylesheet :as stylesheet]
-   [top.kzre.krro.ui.javafx.renderer :as renderer]
    [top.kzre.krro.ui.javafx.style :as style]
    [top.kzre.krro.ui.javafx.stylesheet :as javafx.stylesheet]
    [top.kzre.krro.ui.javafx.tags :as tags]
-   [top.kzre.krro.ui.javafx.util :as javafx.util]
-   [top.kzre.krro.core.frame :as frame])
+   [top.kzre.krro.ui.javafx.util :as javafx.util])
   (:import
-   (java.io File)
-   (java.net URI)
-   (java.util Collection)
-   (javafx.scene Node Parent)
-   (javafx.scene.control
+    (java.io File)
+    (java.net URI)
+    (java.util Collection)
+    (javafx.scene Node Parent)
+    (javafx.scene.control
     Button
     CheckBox
     ComboBox
@@ -32,10 +31,10 @@
     Slider
     TextArea
     TextField)
-   (javafx.scene.image ImageView)
-   (javafx.scene.layout HBox StackPane VBox)
-   (top.kzre.jdom.fx ElementBox FxElement)
-   (top.kzre.krro.ui.javafx JavaFXUtils JavaFxElement)))
+    (javafx.scene.image ImageView)
+    (javafx.scene.layout HBox StackPane VBox)
+    (top.kzre.jdom.fx ElementBox FxElement)
+    (top.kzre.krro.ui.javafx JavaFxElement JavaFXUtils)))
 
 (defonce ^:private stylesheet-cache
          ;; canonical-uri -> {:mtime long-or-nil, :url string}
@@ -237,14 +236,14 @@
 
 (defn- reg-bindings
   "注册项目绑定与 Frame 绑定。"
-  [^Node node bind bindf frame]
+  [^Node node bind bindf context]
   (when bind
     (let [{:keys [path apply-fn getter bind-ctx]} bind
           ctx (or bind-ctx bind/*default-bind-manager*)]
       (bind/register! ctx node apply-fn :path path :getter getter)))
   (when bindf
     (let [{:keys [path apply-fn getter]} bindf
-          ctx (renderer/ensure-frame-bind-ctx frame)]
+          ctx (bind/context-ensure! context)]
       (bind/register! ctx node apply-fn :path path :getter getter))))
 
 (defn- setup-hooks!
@@ -257,8 +256,8 @@
 (def ^:private element-registry-key ::element-registry)
 
 (defn- find-element
-  [frame ref]
-  (when-let [registry (frame/param frame element-registry-key)]
+  [context ref]
+  (when-let [registry (context/param context element-registry-key)]
     (get registry ref)))
 
 (alter-var-root #'element/*ref* (constantly find-element))
@@ -267,45 +266,45 @@
   (:ref (proto/node-props vnode)))
 
 (defn- reg-ref!
-  [frame vnode fx-node]
+  [context vnode fx-node]
   (when (instance? Node fx-node)
     (when-let [ref (vnode-ref vnode)]
       (let [el (JavaFxElement. (proto/node-id vnode)
                                (proto/node-key vnode)
                                fx-node)
-            registry (frame/ensure-param! frame element-registry-key {})
+            registry (context/ensure-param! context element-registry-key {})
             registry' (assoc registry ref el)]
-        (frame/set-param! frame element-registry-key registry')))))
+        (context/set-param! context element-registry-key registry')))))
 
 (defn unreg-ref!
-  [frame {:keys [ref]}]
+  [context {:keys [ref]}]
   (when ref
-    (when-let [registry (frame/param frame element-registry-key)]
+    (when-let [registry (context/param context element-registry-key)]
       (let [registry' (dissoc registry ref)]
-        (frame/set-param! frame element-registry-key registry')))))
+        (context/set-param! context element-registry-key registry')))))
 
-(defn diff-ref! [frame old-vnode new-node fx-node]
+(defn diff-ref! [context old-vnode new-node fx-node]
   (let [old-ref (vnode-ref old-vnode)
         new-ref (vnode-ref new-node)]
     (when-not (= old-ref new-ref)
       (when old-ref
-        (unreg-ref! frame old-ref))
+        (unreg-ref! context old-ref))
       (when new-ref
-        (reg-ref! frame new-node fx-node)))))
+        (reg-ref! context new-node fx-node)))))
 
-(defn- create-node [vnode frame]
+(defn- create-node [vnode context]
   (let [tag    (proto/node-type vnode)
         props  (proto/node-props vnode)
-        result (tags/create-element tag props frame)]
+        result (tags/create-element tag props context)]
     (if (map? result)
-      (let [{:keys [node hooks binding frame-binding]} result
+      (let [{:keys [node hooks binding context-binding]} result
             node' (unwrap-node node)]
         ;; 1. 应用静态属性（样式、拖拽、样式表等）
         (diff-attrs! node' {} props)
         ;; 2. 注册钩子
         (setup-hooks! vnode hooks)
         ;; 3. 注册绑定
-        (reg-bindings node' binding frame-binding frame)
+        (reg-bindings node' binding context-binding context)
         node)
       ;; 传统返回值（仅节点）
       (let [^Node node result]
@@ -315,25 +314,30 @@
 ;; ── 元素工厂 ────────────────────────────────────────
 (defrecord JavaFxElementFactory []
   proto/IElementFactory
-  (create-element [_ vnode frame]
-    (let [node (create-node vnode frame)]
-      (reg-ref! frame vnode (unwrap-node node))
+  (create-element [_ vnode context]
+    ;; context 可能是任意的 frame 或者是 window
+    (let [node (create-node vnode context)]
+      (reg-ref! context vnode (unwrap-node node))
       node))
-  (update-properties [_ element old-vnode new-vnode frame]
+  (update-properties [_ element old-vnode new-vnode context]
     (let [fx-node (unwrap-node element)]
-      (diff-ref! frame old-vnode new-vnode fx-node)
+      (diff-ref! context old-vnode new-vnode fx-node)
       (if (-> new-vnode proto/node-hooks :on-update)
         element
         (let [old-props (proto/node-props old-vnode)
               new-props (proto/node-props new-vnode)]
           (diff-attrs! fx-node old-props new-props)))))
-  (destroy-element [_ vnode frame]
+  (destroy-element [_ vnode context]
     ;; 注销元素id定位
-    (unreg-ref! frame (proto/node-props vnode))
+    (unreg-ref! context (proto/node-props vnode))
     ;; 注销双向绑定
     (when-let [element (proto/node-element vnode)]
       (bind/unregister! element)
-      (when-let [ctx (renderer/get-frame-bind-ctx frame)]
+      (when-let [ctx (bind/context-get context)]
         (bind/unregister! ctx element))
       (when-let [ctx (:bind-ctx (proto/node-props vnode))]
         (bind/unregister! ctx element)))))
+
+(def ^:private factory* (->JavaFxElementFactory))
+
+(defn factory [] factory*)

@@ -18,6 +18,7 @@
    [top.kzre.krro.ui.javafx.tags :as tags]
    [top.kzre.krro.ui.javafx.util]
    [top.kzre.krro.ui.javafx.window :as javafx.window]
+   [top.kzre.krro.ui.javafx.popup :as popup]
    [taoensso.timbre :as log])
   (:import
    (javafx.application Platform)
@@ -78,24 +79,12 @@
   (Platform/startup
     (fn []
       (proj/init-project!)
-      (i/set-interactor! (interactor/->JavaFxInteractor))
-      (let [{:keys [^Stage stage
-                    ^WindowPane window-pane]} (javafx.window/create-stage)
-            krro-renderer (renderer/make-renderer (factory/->JavaFxElementFactory)
-                                                  (patcher/->JavaFxNodePatcher))]
-        ;; 先设置渲染器，再创建窗口（窗口创建时会自动激活 fundamental 模式，此时渲染器已就绪）
-        (ui/set-renderer! krro-renderer)
-        (let [window (krro/create-window! stage)
-              initial-frame (win/current-frame window)]
-          (.setOnResized window-pane
-                         (reify Runnable
-                           (run [_]
-                             (let [frames (win/frames window)]
-                               (doseq [f frames]
-                                 (log/info "resizing window, renderer frame")
-                                 (krro/rerender! f))
-                               ))))
-          ;; 保留兼容 TODO 移除
-          (alter-var-root #'frame/*current-frame* (constantly initial-frame))
-          ;; 调用外部回调，只传递 window
-          (init-fn window))))))
+      (interactor/install!)
+      (popup/install!)
+      (renderer/install!)
+      (let [window (javafx.window/create-window)
+            initial-frame (win/current-frame window)]
+        ;; 保留兼容 TODO 移除
+        (alter-var-root #'frame/*current-frame* (constantly initial-frame))
+        ;; 调用外部回调，只传递 window
+        (init-fn window)))))

@@ -76,3 +76,8 @@
                   (msg/error (str "Unsupported interactive spec: " type))
                   nil))))
           spec)))
+
+(def ^:private interactor* (->JavaFxInteractor))
+
+(defn install! []
+  (i/set-interactor! interactor*))

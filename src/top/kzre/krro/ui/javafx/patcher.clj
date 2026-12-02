@@ -9,3 +9,7 @@
   (remove-child [_ parent child]       (JavaFxNodePatcherHelper/removeChild parent child))
   (replace-child [_ parent old new]    (JavaFxNodePatcherHelper/replaceChild parent old new))
   (move-child [_ parent child idx]     (JavaFxNodePatcherHelper/moveChild parent child (int idx))))
+
+(def ^:private patcher* (->JavaFxNodePatcher))
+
+(defn patcher [] patcher*)

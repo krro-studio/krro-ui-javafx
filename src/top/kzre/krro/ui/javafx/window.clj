@@ -1,12 +1,14 @@
 (ns top.kzre.krro.ui.javafx.window
   "将 INativeWindow 协议实现到 javafx.stage.Stage 上。"
   (:require
-   [top.kzre.krro.core.keymap :as km]
-   [top.kzre.krro.core.message :as msg]
-   [top.kzre.krro.core.mode :as mode]
-   [top.kzre.krro.core.window :as win :refer [INativeWindow]]
-   [top.kzre.krro.ui.javafx.plugin]
-   [top.kzre.krro.ui.javafx.util :as javafx.util])
+    [taoensso.timbre :as log]
+    [top.kzre.krro.core.core :as krro]
+    [top.kzre.krro.core.keymap :as km]
+    [top.kzre.krro.core.message :as msg]
+    [top.kzre.krro.core.mode :as mode]
+    [top.kzre.krro.core.window :as win :refer [INativeWindow]]
+    [top.kzre.krro.ui.javafx.plugin]
+    [top.kzre.krro.ui.javafx.util :as javafx.util])
   (:import
     (javafx.application Platform)
     (javafx.event EventHandler)
@@ -52,6 +54,7 @@
   (native-object [s] s))
 
 ;; ── minibuffer ──────────────────────────────────────────────
+;; TODO 更加完善的 minibuffer 实现
 (defn- minibuffer []
   (let [status-label (Label. "Ready")]
     (add-watch msg/messages :status-bar
@@ -64,7 +67,7 @@
 
 
 ;; ── 主舞台创建 ──────────────────────────────────────────
-(defn create-stage
+(defn- create-stage
   "创建并显示 Krrō 主舞台。返回 {:keys [stage]}。
    Scene 的根节点是一个空的 BorderPane，其底部固定为状态栏，
    中心区域由渲染器在同步布局描述时动态填充。"
@@ -109,3 +112,18 @@
     (.show stage)
     {:stage stage
      :window-pane window-pane}))
+
+(defn create-window
+  []
+  (let [{:keys [^Stage stage
+                ^WindowPane window-pane]} (create-stage)
+        window (krro/create-window! stage)]
+    (.setOnResized window-pane
+                   (reify Runnable
+                     (run [_]
+                       (let [frames (win/frames window)]
+                         (doseq [f frames]
+                           (log/info "resizing window, renderer frame")
+                           (krro/rerender! f))
+                         ))))
+    window))

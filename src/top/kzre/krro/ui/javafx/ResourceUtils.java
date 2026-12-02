@@ -1,5 +1,7 @@
 package top.kzre.krro.ui.javafx;
 
+import javafx.scene.control.PopupControl;
+
 import java.io.InputStream;
 
 final class ResourceUtils {

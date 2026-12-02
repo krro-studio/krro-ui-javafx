@@ -13,7 +13,7 @@
 
         ;; 布局引擎
         top.kzre/jdom-fx {:mvn/version "1.0-SNAPSHOT"}
-
+        top.kzre/fxpopupmanager {:mvn/version "1.0-SNAPSHOT"}
 
         org.clojure/tools.cli {:mvn/version "1.1.230"}
 
