@@ -107,13 +107,13 @@
   (cond
     (number? layer)
     ;; TODO 开放构造
-    PopupLayer/POPUP_PANEL
+    (PopupLayer. layer)
     (keyword? layer)
     (kw->layer layer)
     :else
     (do
       (log/warn "unknown layer value" layer)
-      PopupLayer/POPUP_PANEL)))
+      PopupLayer/PANEL)))
 
 (defn- fx-window-center [^Window window]
   (let [^Point2D pt (PopupUtils/windowCenter window)]
